@@ -17,7 +17,7 @@
   .brand { font-size:1.45rem; font-weight:800; }
   .brand span { background:linear-gradient(135deg,var(--accent),var(--accent2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
   .btn { border:0; border-radius:14px; padding:12px; font-weight:700; background:var(--chip); width:100%; }
-  .btn.grad { }
+  .btn.grad { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; cursor:pointer; }
   .btn:disabled { opacity:.5; }
   .field { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
   .field label { font-size:.85rem; font-weight:700; }
@@ -113,6 +113,7 @@
     <div class="field"><label>Email</label><input id="aEmail" type="email"></div>
     <div class="field"><label>Password (at least 6 characters)</label><input id="aPass" type="password"></div>
     <button class="btn grad" id="authBtn" onclick="authSubmit()">Log in</button>
+    <button class="switch" onclick="forgotPassword()">Forgot password?</button>
     <button class="switch" id="authSwitch" onclick="toggleAuth()">New here? Create an account</button>
     <button class="switch" onclick="hideAuth()">Back to browsing</button>
   </div>
@@ -152,6 +153,7 @@
 
   <section id="v-profile" class="hidden">
     <div class="ph">
+      <div id="pAv" style="width:86px;height:86px;border-radius:50%;margin:0 auto 10px;overflow:hidden;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:800">K</div>
       <div style="font-size:.9rem;opacity:.75">Hello,</div>
       <div class="nm" id="pName">Your shop</div>
       <div class="meta" id="pPhone" style="color:#dfe3ff"></div>
@@ -162,6 +164,7 @@
       </div>
     </div>
     <div class="panel">
+      <div class="field"><label>Profile photo</label><input id="eAvatar" type="file" accept="image/*"></div>
       <div class="field"><label>Shop or your name</label><input id="eName"></div>
       <div class="field"><label>Phone / WhatsApp</label><input id="ePhone" type="tel"></div>
       <div class="field"><label>Bank details</label><input id="eBank"></div>
@@ -207,6 +210,17 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="oTitle">Order</h2><button class="x" onclick="closeOv('orderOv')">Close</button></div>
     <div id="oBody"></div>
+  </div>
+</div>
+
+<!-- Set new password (after reset link) -->
+<div class="overlay" id="resetOv">
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sheet-head"><h2>Set a new password</h2></div>
+    <div class="err hidden" id="resetErr"></div>
+    <div class="field"><label>New password (at least 6 characters)</label><input id="rNewPass" type="password"></div>
+    <button class="btn grad" style="width:100%" onclick="saveNewPassword()">Save new password</button>
   </div>
 </div>
 
@@ -410,6 +424,8 @@
   function renderProfile() {
     if (!profile) return;
     document.getElementById("pName").textContent = profile.name || "Your shop";
+    const av = document.getElementById("pAv");
+    av.innerHTML = profile.avatar_url ? `<img src="${esc(profile.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover">` : initial(profile.name);
     document.getElementById("pPhone").textContent = profile.phone || "";
     document.getElementById("eName").value = profile.name || "";
     document.getElementById("ePhone").value = profile.phone || "";
@@ -428,8 +444,17 @@
     const phone = document.getElementById("ePhone").value.trim();
     const bank = document.getElementById("eBank").value.trim();
     if (!name || !phone) return toast("Name and phone are required.");
-    const { error } = await sb.from("profiles").update({ name, phone, bank }).eq("id", user.id);
+    const update = { name, phone, bank };
+    const pic = document.getElementById("eAvatar").files[0];
+    if (pic) {
+      const path = `${user.id}/avatar-${Date.now()}-${pic.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const up = await sb.storage.from("media").upload(path, pic, { contentType: pic.type });
+      if (up.error) return toast("Photo upload failed: " + up.error.message);
+      update.avatar_url = sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+    }
+    const { error } = await sb.from("profiles").update(update).eq("id", user.id);
     if (error) return toast(error.message);
+    document.getElementById("eAvatar").value = "";
     await loadProfile(); await loadListings(); renderProfile();
     toast("Profile saved");
   }
@@ -536,6 +561,28 @@
     toast("Order placed. The seller will contact you.");
   }
 
+  /* ---------- Forgot password ---------- */
+  async function forgotPassword() {
+    const email = document.getElementById("aEmail").value.trim();
+    if (!email) return showAuthErr("Type your email above first, then tap Forgot password.");
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    if (error) return showAuthErr(error.message);
+    document.getElementById("authErr").classList.add("hidden");
+    toast("Check your email for the reset link.");
+  }
+
+  async function saveNewPassword() {
+    const err = document.getElementById("resetErr");
+    const pw = document.getElementById("rNewPass").value;
+    if (pw.length < 6) { err.textContent = "Use at least 6 characters."; err.classList.remove("hidden"); return; }
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) { err.textContent = error.message; err.classList.remove("hidden"); return; }
+    document.getElementById("resetOv").classList.remove("open");
+    toast("Password updated. You are logged in.");
+    const { data } = await sb.auth.getSession();
+    if (data.session && data.session.user) { user = data.session.user; await enter(); }
+  }
+
   /* ---------- Start ---------- */
   function showAuth() {
     document.getElementById("authTitle").textContent = pending ? "Log in to continue" : (authMode === "login" ? "Log in" : "Create your account");
@@ -547,6 +594,7 @@
   }
 
   sb.auth.onAuthStateChange(async (_event, session) => {
+    if (_event === "PASSWORD_RECOVERY") { document.getElementById("resetOv").classList.add("open"); return; }
     if (session && session.user) {
       if (!user || user.id !== session.user.id) { user = session.user; await enter(); }
     } else if (user) {
