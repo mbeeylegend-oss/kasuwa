@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kasuwa</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+  :root { --bg:#f3f4f8; --surface:#fff; --text:#111217; --muted:#6e7180; --line:#e4e6ee; --accent:#6c5cf6; --accent2:#3b82f6; --ok:#1c8c5a; --danger:#c0392b; --dock:#0e0f13; --chip:#e9ebf2; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0c0d11; --surface:#17181e; --text:#f1f2f6; --muted:#8d90a0; --line:#2a2c35; --chip:#23252e; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  button,input,select,textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  .hidden { display:none !important; }
+  .grad { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; border:0; }
+  .brand { font-size:1.45rem; font-weight:800; }
+  .brand span { background:linear-gradient(135deg,var(--accent),var(--accent2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .btn { border:0; border-radius:14px; padding:12px; font-weight:700; background:var(--chip); width:100%; }
+  .btn.grad { }
+  .btn:disabled { opacity:.5; }
+  .field { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
+  .field label { font-size:.85rem; font-weight:700; }
+  .field input,.field select,.field textarea { background:var(--surface); border:0; border-radius:14px; padding:12px; width:100%; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .err { color:var(--danger); font-size:.9rem; margin-bottom:10px; }
+  .meta { font-size:.85rem; color:var(--muted); margin-top:4px; line-height:1.4; }
+  .empty { text-align:center; color:var(--muted); padding:40px 16px; }
+
+  /* Auth */
+  #auth { position:fixed; inset:0; z-index:50; background:var(--bg); overflow-y:auto; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .auth-card { width:100%; max-width:380px; text-align:center; }
+  .auth-card h2 { margin:14px 0 14px; font-size:1.3rem; }
+  .auth-card .field { text-align:left; }
+  .switch { background:none; border:0; color:var(--accent); font-weight:700; margin-top:12px; }
+
+  /* App shell */
+  #main { max-width:520px; margin:0 auto; padding-bottom:calc(120px + env(safe-area-inset-bottom,0px)); }
+  .top { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(12px + env(safe-area-inset-top,0px)) 16px 8px; display:flex; justify-content:space-between; align-items:center; }
+  .pill { border:0; border-radius:999px; padding:9px 16px; font-weight:700; font-size:.9rem; }
+  .stories { display:flex; gap:14px; overflow-x:auto; padding:6px 16px 14px; scrollbar-width:none; }
+  .story { flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px; width:72px; background:none; border:0; padding:0; }
+  .ring { width:66px; height:66px; border-radius:50%; padding:3px; background:linear-gradient(45deg,#f5a524,#e8457c,var(--accent)); }
+  .ring .av { width:100%; height:100%; border-radius:50%; border:3px solid var(--bg); overflow:hidden; display:flex; align-items:center; justify-content:center; background:var(--surface); font-weight:800; }
+  .story small { font-size:.72rem; color:var(--muted); max-width:72px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card { background:var(--surface); border-radius:24px; margin:0 12px 14px; padding:10px; box-shadow:0 2px 12px rgba(0,0,0,.05); }
+  .media { width:100%; aspect-ratio:4/5; border-radius:18px; overflow:hidden; position:relative; display:flex; align-items:center; justify-content:center; background:var(--chip); }
+  .media img,.media video { width:100%; height:100%; object-fit:cover; display:block; }
+  .media .emo { font-size:4.5rem; }
+  .tagpill { position:absolute; top:10px; left:10px; background:rgba(255,255,255,.92); color:#111; font-size:.75rem; font-weight:700; padding:5px 10px; border-radius:999px; }
+  .pricepill { position:absolute; bottom:10px; right:10px; background:#fff; color:#111; font-weight:800; font-size:.9rem; padding:6px 12px; border-radius:999px; }
+  .info { padding:12px 6px 4px; }
+  .info h3 { margin:0; font-size:1rem; }
+  .row { display:flex; gap:8px; padding:6px 6px 2px; }
+  .row .btn { flex:1; width:auto; }
+  .inp { width:100%; background:var(--surface); border:0; border-radius:16px; padding:14px 16px; box-shadow:0 2px 12px rgba(0,0,0,.05); }
+  .chips { display:flex; gap:8px; margin-top:12px; }
+  .chip { border:0; background:var(--surface); border-radius:999px; padding:8px 14px; font-size:.85rem; font-weight:600; }
+  .chip.on { background:var(--dock); color:#fff; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 12px; }
+  .tile { border:0; padding:0; border-radius:18px; overflow:hidden; position:relative; aspect-ratio:3/4; background:var(--chip); }
+  .tile img,.tile video { width:100%; height:100%; object-fit:cover; }
+  .tile .t { position:absolute; left:8px; right:8px; bottom:8px; background:#fff; color:#111; border-radius:12px; padding:6px 8px; font-size:.78rem; text-align:left; }
+  .panel { background:var(--surface); border-radius:20px; padding:14px; margin:0 12px 12px; }
+  .panel h3 { margin:0 0 6px; font-size:1rem; }
+  .tag { display:inline-block; font-size:.72rem; font-weight:700; padding:5px 10px; border-radius:999px; background:var(--chip); border:0; }
+  .ph { margin:0 12px; border-radius:28px; padding:18px; color:#fff; background:linear-gradient(160deg,#1b1f4a 0%,#3a2d8f 45%,#2f6fe0 100%); text-align:center; }
+  .ph .nm { font-size:1.6rem; font-weight:700; }
+  .stats { display:flex; gap:10px; margin-top:14px; }
+  .stats div { flex:1; background:rgba(255,255,255,.14); border-radius:16px; padding:10px; font-size:.78rem; }
+  .stats b { display:block; font-size:1.2rem; }
+  .sh { padding:16px 16px 8px; font-weight:800; font-size:1.05rem; }
+  .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 12px; }
+  .pt { border-radius:20px; overflow:hidden; background:var(--surface); }
+  .pt .im { aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .pt .im img,.pt .im video { width:100%; height:100%; object-fit:cover; }
+  .pt .t { padding:10px 12px 2px; font-size:.85rem; font-weight:700; }
+  .pt .p { padding:0 12px 12px; font-size:.8rem; color:var(--muted); }
+
+  /* Dock */
+  .dock { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(14px + env(safe-area-inset-bottom,0px)); z-index:8; width:min(92vw,400px); height:66px; background:var(--dock); color:#fff; border-radius:999px; display:grid; grid-template-columns:1fr 1fr 1.25fr 1fr 1fr; align-items:center; box-shadow:0 12px 30px rgba(0,0,0,.3); }
+  .dock .slot { background:none; border:0; color:#fff; height:100%; display:flex; align-items:center; justify-content:center; opacity:.55; }
+  .dock .slot.active { opacity:1; }
+  .dock .slot svg { width:24px; height:24px; }
+  .dock .plus { position:relative; top:-18px; width:64px; height:64px; margin:0 auto; border-radius:50%; border:6px solid var(--bg); display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; border-width:6px; }
+  .dock .plus svg { width:26px; height:26px; }
+
+  /* Sheets */
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:20; }
+  .overlay.open { display:flex; }
+  .sheet { background:var(--bg); width:100%; max-width:520px; max-height:92vh; overflow-y:auto; border-radius:28px 28px 0 0; padding:14px 16px calc(22px + env(safe-area-inset-bottom,0px)); }
+  .sheet-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+  .sheet-head h2 { margin:0; font-size:1.1rem; }
+  .x { background:var(--surface); border:0; border-radius:999px; padding:8px 14px; }
+  .ok { background:var(--surface); border:1px solid var(--ok); border-radius:14px; padding:12px; margin-top:10px; font-size:.9rem; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:110px; background:var(--dock); color:#fff; padding:10px 16px; border-radius:999px; font-size:.9rem; z-index:40; opacity:0; transition:opacity .3s; pointer-events:none; max-width:90vw; text-align:center; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN / SIGN UP -->
+<section id="auth" class="hidden">
+  <div class="auth-card">
+    <div class="brand">Kas<span>uwa</span></div>
+    <h2 id="authTitle">Log in</h2>
+    <div class="err hidden" id="authErr"></div>
+    <div id="signupFields" class="hidden">
+      <div class="field"><label>Shop or your name</label><input id="sName"></div>
+      <div class="field"><label>Phone / WhatsApp</label><input id="sPhone" type="tel"></div>
+      <div class="field"><label>Bank details (optional)</label><input id="sBank" placeholder="Bank, account number, account name"></div>
+    </div>
+    <div class="field"><label>Email</label><input id="aEmail" type="email"></div>
+    <div class="field"><label>Password (at least 6 characters)</label><input id="aPass" type="password"></div>
+    <button class="btn grad" id="authBtn" onclick="authSubmit()">Log in</button>
+    <button class="switch" id="authSwitch" onclick="toggleAuth()">New here? Create an account</button>
+    <button class="switch" onclick="hideAuth()">Back to browsing</button>
+  </div>
+</section>
+
+<!-- APP -->
+<main id="main">
+  <header class="top">
+    <div class="brand">Kas<span>uwa</span></div>
+    <button class="pill grad" onclick="go('orders')">Orders</button>
+  </header>
+
+  <section id="v-home">
+    <div class="stories" id="stories"></div>
+    <div id="feed"></div>
+  </section>
+
+  <section id="v-search" class="hidden">
+    <div style="padding:6px 16px 12px">
+      <input class="inp" id="q" type="search" placeholder="Search goods or food" oninput="renderSearch()">
+      <div class="chips">
+        <button class="chip on" data-cat="all" onclick="setCat('all')">All</button>
+        <button class="chip" data-cat="goods" onclick="setCat('goods')">Goods</button>
+        <button class="chip" data-cat="food" onclick="setCat('food')">Food</button>
+      </div>
+    </div>
+    <div class="grid" id="sGrid"></div>
+    <div class="empty hidden" id="sEmpty">Nothing found.</div>
+  </section>
+
+  <section id="v-orders" class="hidden">
+    <div class="sh">Incoming orders (your sales)</div>
+    <div id="sales"></div>
+    <div class="sh">Your purchases</div>
+    <div id="purchases"></div>
+  </section>
+
+  <section id="v-profile" class="hidden">
+    <div class="ph">
+      <div style="font-size:.9rem;opacity:.75">Hello,</div>
+      <div class="nm" id="pName">Your shop</div>
+      <div class="meta" id="pPhone" style="color:#dfe3ff"></div>
+      <div class="stats">
+        <div><b id="pPosts">0</b>Posts</div>
+        <div><b id="pSales">0</b>Sales</div>
+        <div><b id="pBuys">0</b>Purchases</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="field"><label>Shop or your name</label><input id="eName"></div>
+      <div class="field"><label>Phone / WhatsApp</label><input id="ePhone" type="tel"></div>
+      <div class="field"><label>Bank details</label><input id="eBank"></div>
+      <button class="btn grad" onclick="saveProfile()">Save changes</button>
+      <button class="btn" style="margin-top:8px" onclick="logout()">Log out</button>
+    </div>
+    <div class="sh">Your posts</div>
+    <div class="pgrid" id="myPosts"></div>
+  </section>
+</main>
+
+<nav class="dock" id="dock">
+  <button class="slot active" data-v="home" onclick="go('home')" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></button>
+  <button class="slot" data-v="search" onclick="go('search')" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+  <button class="plus" onclick="openPost()" aria-label="New post"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="slot" data-v="orders" onclick="go('orders')" aria-label="Orders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></button>
+  <button class="slot" data-v="profile" onclick="go('profile')" aria-label="Profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></button>
+</nav>
+
+<!-- NEW POST -->
+<div class="overlay" id="postOv">
+  <div class="sheet">
+    <div class="sheet-head"><h2>New post</h2><button class="x" onclick="closeOv('postOv')">Cancel</button></div>
+    <div class="err hidden" id="postErr"></div>
+    <div class="field"><label>Photo or video</label><input id="pFile" type="file" accept="image/*,video/*"></div>
+    <div class="field"><label>Item name</label><input id="pTitle"></div>
+    <div class="two">
+      <div class="field"><label>Category</label><select id="pCat"><option value="goods">Goods</option><option value="food">Food</option></select></div>
+      <div class="field"><label>Price (₦)</label><input id="pPrice" type="number" min="0"></div>
+    </div>
+    <div class="two">
+      <div class="field"><label>Sizes (optional)</label><input id="pSizes" placeholder="S, M, L"></div>
+      <div class="field"><label>Colors (optional)</label><input id="pColors" placeholder="Black, Grey"></div>
+    </div>
+    <div class="field"><label>Description</label><textarea id="pDesc" rows="2"></textarea></div>
+    <div class="field"><label>Delivery area or pick-up point</label><input id="pArea"></div>
+    <button class="btn grad" id="postBtn" onclick="publish()">Share</button>
+  </div>
+</div>
+
+<!-- ORDER -->
+<div class="overlay" id="orderOv">
+  <div class="sheet">
+    <div class="sheet-head"><h2 id="oTitle">Order</h2><button class="x" onclick="closeOv('orderOv')">Close</button></div>
+    <div id="oBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const SB_URL = "https://rnrqybdhhfrxyezxgafl.supabase.co";
+  const SB_KEY = "sb_publishable_1QPcMunfH5LjVdIM219FSA_QdQ9le_h";
+  const sb = supabase.createClient(SB_URL, SB_KEY);
+
+  const COMMISSION = 0.05;
+  const EMOJI = { food:"🍲", goods:"📦" };
+  const TONES = ["linear-gradient(135deg,#2a6f4f,#c9a227)","linear-gradient(135deg,#7a3e9d,#e8457c)","linear-gradient(135deg,#1c4e80,#3fbf80)","linear-gradient(135deg,#a63d2c,#f5a524)"];
+
+  let user = null, profile = null, listings = [], orders = [];
+  let cat = "all", sellerFilter = null, cur = null, authMode = "login", pending = null;
+
+  const naira = n => "₦" + Number(n).toLocaleString("en-NG");
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const initial = s => (String(s || "K").trim()[0] || "K").toUpperCase();
+  const split = s => String(s || "").split(",").map(x => x.trim()).filter(Boolean);
+  const sellerName = l => (l.profiles && l.profiles.name) || "Seller";
+  const sellerPhone = l => (l.profiles && l.profiles.phone) || "";
+  const sellerBank = l => (l.profiles && l.profiles.bank) || "";
+
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2200);
+  }
+  function openOv(id) { document.getElementById(id).classList.add("open"); }
+  function closeOv(id) { document.getElementById(id).classList.remove("open"); }
+
+  function media(l) {
+    if (l.media_url && l.media_type === "video") return `<video src="${esc(l.media_url)}" controls playsinline muted></video>`;
+    if (l.media_url) return `<img src="${esc(l.media_url)}" alt="${esc(l.title)}">`;
+    const tone = TONES[(l.title || "").length % TONES.length];
+    return `<div class="emo" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:${tone}">${EMOJI[l.category] || "📦"}</div>`;
+  }
+
+  /* ---------- Auth ---------- */
+  function toggleAuth() {
+    authMode = authMode === "login" ? "signup" : "login";
+    document.getElementById("authTitle").textContent = authMode === "login" ? "Log in" : "Create your account";
+    document.getElementById("authBtn").textContent = authMode === "login" ? "Log in" : "Create account";
+    document.getElementById("authSwitch").textContent = authMode === "login" ? "New here? Create an account" : "Already registered? Log in";
+    document.getElementById("signupFields").classList.toggle("hidden", authMode === "login");
+    document.getElementById("authErr").classList.add("hidden");
+  }
+
+  function showAuthErr(msg) {
+    const e = document.getElementById("authErr");
+    e.textContent = msg; e.classList.remove("hidden");
+  }
+
+  async function authSubmit() {
+    const email = document.getElementById("aEmail").value.trim();
+    const password = document.getElementById("aPass").value;
+    if (!email || password.length < 6) return showAuthErr("Enter your email and a password of at least 6 characters.");
+    document.getElementById("authErr").classList.add("hidden");
+
+    if (authMode === "login") {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) showAuthErr(error.message);
+      return;
+    }
+    const name = document.getElementById("sName").value.trim();
+    const phone = document.getElementById("sPhone").value.trim();
+    const bank = document.getElementById("sBank").value.trim();
+    if (!name || !phone) return showAuthErr("Enter your name or shop name and phone number.");
+    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { name, phone, bank } } });
+    if (error) return showAuthErr(error.message);
+    if (!data.session) showAuthErr("Account created. Check your email to confirm, then log in.");
+  }
+
+  async function logout() {
+    await sb.auth.signOut();
+  }
+
+  async function loadProfile() {
+    const { data } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    if (data) { profile = data; return; }
+    // First login after sign-up: create the profile from the details saved at sign-up
+    const m = user.user_metadata || {};
+    const { data: created, error } = await sb.from("profiles")
+      .insert({ id: user.id, name: m.name || user.email, phone: m.phone || "", bank: m.bank || "" })
+      .select().single();
+    if (error) toast("Could not create profile: " + error.message);
+    profile = created || { id: user.id, name: m.name || user.email, phone: m.phone || "", bank: m.bank || "" };
+  }
+
+  async function enter() {
+    document.getElementById("auth").classList.add("hidden");
+    await loadProfile();
+    await loadListings();
+    await loadOrders();
+    go("home");
+    if (pending) { const f = pending; pending = null; f(); }
+  }
+
+  /* ---------- Data ---------- */
+  async function loadListings() {
+    const { data, error } = await sb.from("listings")
+      .select("*, profiles(name, phone, bank)")
+      .order("created_at", { ascending: false });
+    if (error) return toast("Could not load posts: " + error.message);
+    listings = data || [];
+    renderHome(); renderSearch(); renderProfile();
+  }
+
+  async function loadOrders() {
+    const { data, error } = await sb.from("orders").select("*").order("created_at", { ascending: false });
+    if (error) return toast("Could not load orders: " + error.message);
+    orders = data || [];
+    renderOrders(); renderProfile();
+  }
+
+  /* ---------- Views ---------- */
+  function go(v) {
+    if ((v === "orders" || v === "profile") && !user) { pending = () => go(v); return showAuth(); }
+    ["home","search","orders","profile"].forEach(x => document.getElementById("v-" + x).classList.toggle("hidden", x !== v));
+    document.querySelectorAll(".dock .slot").forEach(b => b.classList.toggle("active", b.dataset.v === v));
+    if (v === "home") renderHome();
+    if (v === "search") renderSearch();
+    if (v === "orders") { loadOrders(); }
+    if (v === "profile") renderProfile();
+    window.scrollTo(0, 0);
+  }
+
+  function renderHome() {
+    const sellers = [...new Map(listings.map(l => [l.seller_id, l])).values()];
+    document.getElementById("stories").innerHTML = sellers.map(l => `
+      <button class="story" onclick="filterSeller('${esc(l.seller_id)}')">
+        <div class="ring"><div class="av">${initial(sellerName(l))}</div></div>
+        <small>${esc(sellerName(l))}</small>
+      </button>`).join("");
+    const shown = sellerFilter ? listings.filter(l => l.seller_id === sellerFilter) : listings;
+    document.getElementById("feed").innerHTML = (sellerFilter ? `<div class="row" style="padding:0 12px 10px"><button class="tag" onclick="filterSeller(null)">✕ Show all sellers</button></div>` : "") +
+      (shown.map(l => `
+      <article class="card">
+        <div class="media">
+          ${media(l)}
+          <span class="tagpill">${l.category === "food" ? "Food" : "Goods"}${l.media_type === "video" ? " · Video" : ""}</span>
+          <span class="pricepill">${naira(l.price)}</span>
+        </div>
+        <div class="info">
+          <h3>${esc(l.title)}</h3>
+          <div class="meta">${esc(sellerName(l))} · ${esc(l.area || "")}</div>
+          <div class="meta">${esc(l.description || "")}</div>
+        </div>
+        <div class="row">
+          <button class="btn grad" onclick="openOrder('${l.id}')">Order</button>
+        </div>
+      </article>`).join("") || `<div class="empty">No posts yet. Tap + to post the first one.</div>`);
+  }
+
+  function filterSeller(id) { sellerFilter = id; renderHome(); window.scrollTo(0, 0); }
+
+  function setCat(c) {
+    cat = c;
+    document.querySelectorAll(".chip").forEach(b => b.classList.toggle("on", b.dataset.cat === c));
+    renderSearch();
+  }
+
+  function renderSearch() {
+    const q = (document.getElementById("q").value || "").trim().toLowerCase();
+    const list = listings.filter(l => (cat === "all" || l.category === cat) &&
+      (!q || (l.title + " " + (l.description || "") + " " + sellerName(l)).toLowerCase().includes(q)));
+    document.getElementById("sGrid").innerHTML = list.map(l => `
+      <button class="tile" onclick="openOrder('${l.id}')">${media(l)}<div class="t"><b>${naira(l.price)}</b><br>${esc(l.title)}</div></button>`).join("");
+    document.getElementById("sEmpty").classList.toggle("hidden", list.length > 0);
+  }
+
+  function renderOrders() {
+    const sales = orders.filter(o => o.seller_id === user.id);
+    const buys = orders.filter(o => o.buyer_id === user.id);
+    document.getElementById("sales").innerHTML = sales.map(o => `
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(o.title)} x${o.qty}</b><span class="tag">${esc(o.status)}</span></div>
+        <div class="meta">${naira(o.total)} · ${o.payment === "transfer" ? "Bank transfer" : "Cash on delivery"} · ${o.delivery === "pickup" ? "Pick-up" : "Seller delivers"}</div>
+        <div class="meta">Buyer: ${esc(o.buyer_name)} · ${esc(o.buyer_phone)}</div>
+        <div class="meta">${esc(o.address)}${o.note ? " · Note: " + esc(o.note) : ""}</div>
+        <div class="row" style="padding:8px 0 0;flex-wrap:wrap">
+          ${o.status === "Pending" ? `<button class="tag" onclick="setStatus('${o.id}','Confirmed')">Confirm</button>` : ""}
+          ${o.status !== "Completed" && o.status !== "Cancelled" ? `<button class="tag" onclick="setStatus('${o.id}','Completed')">Completed</button><button class="tag" onclick="setStatus('${o.id}','Cancelled')">Cancel</button>` : ""}
+        </div>
+      </div>`).join("") || `<div class="empty">No sales yet.</div>`;
+    document.getElementById("purchases").innerHTML = buys.map(o => `
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(o.title)} x${o.qty}</b><span class="tag">${esc(o.status)}</span></div>
+        <div class="meta">${naira(o.total)} · ${o.payment === "transfer" ? "Bank transfer" : "Cash on delivery"}</div>
+      </div>`).join("") || `<div class="empty">No purchases yet.</div>`;
+  }
+
+  async function setStatus(id, status) {
+    const { error } = await sb.from("orders").update({ status }).eq("id", id);
+    if (error) return toast(error.message);
+    await loadOrders();
+  }
+
+  function renderProfile() {
+    if (!profile) return;
+    document.getElementById("pName").textContent = profile.name || "Your shop";
+    document.getElementById("pPhone").textContent = profile.phone || "";
+    document.getElementById("eName").value = profile.name || "";
+    document.getElementById("ePhone").value = profile.phone || "";
+    document.getElementById("eBank").value = profile.bank || "";
+    const mine = listings.filter(l => l.seller_id === user.id);
+    document.getElementById("pPosts").textContent = mine.length;
+    document.getElementById("pSales").textContent = orders.filter(o => o.seller_id === user.id).length;
+    document.getElementById("pBuys").textContent = orders.filter(o => o.buyer_id === user.id).length;
+    document.getElementById("myPosts").innerHTML = mine.map(l => `
+      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)}</div></div>`).join("") ||
+      `<div class="empty" style="grid-column:1/-1">Your posts appear here.</div>`;
+  }
+
+  async function saveProfile() {
+    const name = document.getElementById("eName").value.trim();
+    const phone = document.getElementById("ePhone").value.trim();
+    const bank = document.getElementById("eBank").value.trim();
+    if (!name || !phone) return toast("Name and phone are required.");
+    const { error } = await sb.from("profiles").update({ name, phone, bank }).eq("id", user.id);
+    if (error) return toast(error.message);
+    await loadProfile(); await loadListings(); renderProfile();
+    toast("Profile saved");
+  }
+
+  /* ---------- Post ---------- */
+  function openPost() {
+    if (!user) { pending = openPost; return showAuth(); }
+    document.getElementById("postErr").classList.add("hidden");
+    openOv("postOv");
+  }
+
+  async function publish() {
+    const err = document.getElementById("postErr");
+    const btn = document.getElementById("postBtn");
+    const f = document.getElementById("pFile").files[0];
+    const title = document.getElementById("pTitle").value.trim();
+    const price = parseFloat(document.getElementById("pPrice").value);
+    if (!title || !(price >= 0)) { err.textContent = "Add an item name and price."; err.classList.remove("hidden"); return; }
+    err.classList.add("hidden");
+    btn.disabled = true; btn.textContent = "Sharing...";
+
+    let media_url = "", media_type = "image";
+    if (f) {
+      const safe = f.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${user.id}/${Date.now()}-${safe}`;
+      const up = await sb.storage.from("media").upload(path, f, { contentType: f.type });
+      if (up.error) { btn.disabled = false; btn.textContent = "Share"; err.textContent = "Upload failed: " + up.error.message; err.classList.remove("hidden"); return; }
+      media_url = sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+      media_type = f.type.startsWith("video") ? "video" : "image";
+    }
+
+    const { error } = await sb.from("listings").insert({
+      seller_id: user.id, title, price,
+      category: document.getElementById("pCat").value,
+      description: document.getElementById("pDesc").value.trim(),
+      sizes: split(document.getElementById("pSizes").value),
+      colors: split(document.getElementById("pColors").value),
+      area: document.getElementById("pArea").value.trim(),
+      media_url, media_type
+    });
+    btn.disabled = false; btn.textContent = "Share";
+    if (error) { err.textContent = error.message; err.classList.remove("hidden"); return; }
+
+    ["pFile","pTitle","pPrice","pDesc","pSizes","pColors","pArea"].forEach(id => document.getElementById(id).value = "");
+    closeOv("postOv");
+    await loadListings();
+    go("home");
+    toast("Your post is live");
+  }
+
+  /* ---------- Order ---------- */
+  function openOrder(id) {
+    if (!user) { pending = () => openOrder(id); return showAuth(); }
+    cur = listings.find(l => l.id === id);
+    if (!cur) return;
+    document.getElementById("oTitle").textContent = cur.title;
+    const bank = sellerBank(cur);
+    document.getElementById("oBody").innerHTML = `
+      <div class="meta" style="margin-bottom:12px">${naira(cur.price)} each · Seller: ${esc(sellerName(cur))} · ${esc(sellerPhone(cur))}</div>
+      <div class="field"><label>Your name</label><input id="oName" value="${esc(profile?.name || "")}"></div>
+      <div class="field"><label>Your phone</label><input id="oPhone" type="tel" value="${esc(profile?.phone || "")}"></div>
+      <div class="field"><label>Delivery address or pick-up</label><input id="oAddr"></div>
+      <div class="two">
+        <div class="field"><label>Quantity</label><input id="oQty" type="number" min="1" value="1" oninput="oTotal()"></div>
+        <div class="field"><label>Delivery</label><select id="oDel"><option value="seller">Seller delivers</option><option value="pickup">I will pick up</option></select></div>
+      </div>
+      <div class="field"><label>Payment</label><select id="oPay" onchange="oBank()"><option value="cod">Cash on delivery</option>${bank ? `<option value="transfer">Bank transfer</option>` : ""}</select></div>
+      <div class="meta hidden" id="oBankNote" style="margin-bottom:12px">Bank details: ${esc(bank)}. Keep your receipt and send it to the seller.</div>
+      <div class="field"><label>Note to seller (optional)</label><textarea id="oNote" rows="2"></textarea></div>
+      <div class="meta" style="margin-bottom:12px"><b>Total: <span id="oTotal">${naira(cur.price)}</span></b></div>
+      <div class="err hidden" id="oErr"></div>
+      <button class="btn grad" id="oSubmit" onclick="placeOrder()">Confirm order</button>`;
+    openOv("orderOv");
+  }
+
+  function oTotal() {
+    const q = Math.max(1, parseInt(document.getElementById("oQty").value) || 1);
+    document.getElementById("oTotal").textContent = naira(q * cur.price);
+  }
+  function oBank() {
+    document.getElementById("oBankNote").classList.toggle("hidden", document.getElementById("oPay").value !== "transfer");
+  }
+
+  async function placeOrder() {
+    const err = document.getElementById("oErr");
+    const name = document.getElementById("oName").value.trim();
+    const phone = document.getElementById("oPhone").value.trim();
+    const addr = document.getElementById("oAddr").value.trim();
+    if (!name || !phone || !addr) { err.textContent = "Fill in your name, phone and address or pick-up point."; err.classList.remove("hidden"); return; }
+    err.classList.add("hidden");
+    const qty = Math.max(1, parseInt(document.getElementById("oQty").value) || 1);
+    const btn = document.getElementById("oSubmit");
+    btn.disabled = true;
+    const { error } = await sb.from("orders").insert({
+      listing_id: cur.id, buyer_id: user.id, seller_id: cur.seller_id, title: cur.title,
+      qty, total: qty * cur.price, buyer_name: name, buyer_phone: phone, address: addr,
+      delivery: document.getElementById("oDel").value, payment: document.getElementById("oPay").value,
+      note: document.getElementById("oNote").value.trim(), status: "Pending"
+    });
+    if (error) { btn.disabled = false; err.textContent = error.message; err.classList.remove("hidden"); return; }
+    closeOv("orderOv");
+    await loadOrders();
+    go("orders");
+    toast("Order placed. The seller will contact you.");
+  }
+
+  /* ---------- Start ---------- */
+  function showAuth() {
+    document.getElementById("authTitle").textContent = pending ? "Log in to continue" : (authMode === "login" ? "Log in" : "Create your account");
+    document.getElementById("auth").classList.remove("hidden");
+  }
+  function hideAuth() {
+    pending = null;
+    document.getElementById("auth").classList.add("hidden");
+  }
+
+  sb.auth.onAuthStateChange(async (_event, session) => {
+    if (session && session.user) {
+      if (!user || user.id !== session.user.id) { user = session.user; await enter(); }
+    } else if (user) {
+      user = null; profile = null; orders = [];
+      renderProfile();
+      go("home");
+      toast("Logged out");
+    }
+  });
+
+  loadListings();
+</script>
+</body>
+</html>
