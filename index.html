@@ -227,6 +227,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
+  const recoveryLink = location.hash.includes("type=recovery");
   const SB_URL = "https://rnrqybdhhfrxyezxgafl.supabase.co";
   const SB_KEY = "sb_publishable_1QPcMunfH5LjVdIM219FSA_QdQ9le_h";
   const sb = supabase.createClient(SB_URL, SB_KEY);
@@ -606,6 +607,7 @@
   });
 
   loadListings();
+  if (recoveryLink) document.getElementById("resetOv").classList.add("open");
 </script>
 </body>
 </html>
