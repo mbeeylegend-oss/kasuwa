@@ -28,7 +28,7 @@
   .empty { text-align:center; color:var(--muted); padding:40px 16px; }
 
   /* Auth */
-  #auth { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  #auth { position:fixed; inset:0; z-index:50; background:var(--bg); overflow-y:auto; display:flex; align-items:center; justify-content:center; padding:24px; }
   .auth-card { width:100%; max-width:380px; text-align:center; }
   .auth-card h2 { margin:14px 0 14px; font-size:1.3rem; }
   .auth-card .field { text-align:left; }
@@ -100,7 +100,7 @@
 <body>
 
 <!-- LOGIN / SIGN UP -->
-<section id="auth">
+<section id="auth" class="hidden">
   <div class="auth-card">
     <div class="brand">Kas<span>uwa</span></div>
     <h2 id="authTitle">Log in</h2>
@@ -114,11 +114,12 @@
     <div class="field"><label>Password (at least 6 characters)</label><input id="aPass" type="password"></div>
     <button class="btn grad" id="authBtn" onclick="authSubmit()">Log in</button>
     <button class="switch" id="authSwitch" onclick="toggleAuth()">New here? Create an account</button>
+    <button class="switch" onclick="hideAuth()">Back to browsing</button>
   </div>
 </section>
 
 <!-- APP -->
-<main id="main" class="hidden">
+<main id="main">
   <header class="top">
     <div class="brand">Kas<span>uwa</span></div>
     <button class="pill grad" onclick="go('orders')">Orders</button>
@@ -172,7 +173,7 @@
   </section>
 </main>
 
-<nav class="dock hidden" id="dock">
+<nav class="dock" id="dock">
   <button class="slot active" data-v="home" onclick="go('home')" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></button>
   <button class="slot" data-v="search" onclick="go('search')" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <button class="plus" onclick="openPost()" aria-label="New post"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -221,7 +222,7 @@
   const TONES = ["linear-gradient(135deg,#2a6f4f,#c9a227)","linear-gradient(135deg,#7a3e9d,#e8457c)","linear-gradient(135deg,#1c4e80,#3fbf80)","linear-gradient(135deg,#a63d2c,#f5a524)"];
 
   let user = null, profile = null, listings = [], orders = [];
-  let cat = "all", sellerFilter = null, cur = null, authMode = "login";
+  let cat = "all", sellerFilter = null, cur = null, authMode = "login", pending = null;
 
   const naira = n => "₦" + Number(n).toLocaleString("en-NG");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -299,12 +300,11 @@
 
   async function enter() {
     document.getElementById("auth").classList.add("hidden");
-    document.getElementById("main").classList.remove("hidden");
-    document.getElementById("dock").classList.remove("hidden");
     await loadProfile();
     await loadListings();
     await loadOrders();
     go("home");
+    if (pending) { const f = pending; pending = null; f(); }
   }
 
   /* ---------- Data ---------- */
@@ -326,6 +326,7 @@
 
   /* ---------- Views ---------- */
   function go(v) {
+    if ((v === "orders" || v === "profile") && !user) { pending = () => go(v); return showAuth(); }
     ["home","search","orders","profile"].forEach(x => document.getElementById("v-" + x).classList.toggle("hidden", x !== v));
     document.querySelectorAll(".dock .slot").forEach(b => b.classList.toggle("active", b.dataset.v === v));
     if (v === "home") renderHome();
@@ -435,6 +436,7 @@
 
   /* ---------- Post ---------- */
   function openPost() {
+    if (!user) { pending = openPost; return showAuth(); }
     document.getElementById("postErr").classList.add("hidden");
     openOv("postOv");
   }
@@ -480,6 +482,7 @@
 
   /* ---------- Order ---------- */
   function openOrder(id) {
+    if (!user) { pending = () => openOrder(id); return showAuth(); }
     cur = listings.find(l => l.id === id);
     if (!cur) return;
     document.getElementById("oTitle").textContent = cur.title;
@@ -534,16 +537,27 @@
   }
 
   /* ---------- Start ---------- */
+  function showAuth() {
+    document.getElementById("authTitle").textContent = pending ? "Log in to continue" : (authMode === "login" ? "Log in" : "Create your account");
+    document.getElementById("auth").classList.remove("hidden");
+  }
+  function hideAuth() {
+    pending = null;
+    document.getElementById("auth").classList.add("hidden");
+  }
+
   sb.auth.onAuthStateChange(async (_event, session) => {
     if (session && session.user) {
       if (!user || user.id !== session.user.id) { user = session.user; await enter(); }
-    } else {
-      user = null; profile = null;
-      document.getElementById("main").classList.add("hidden");
-      document.getElementById("dock").classList.add("hidden");
-      document.getElementById("auth").classList.remove("hidden");
+    } else if (user) {
+      user = null; profile = null; orders = [];
+      renderProfile();
+      go("home");
+      toast("Logged out");
     }
   });
+
+  loadListings();
 </script>
 </body>
 </html>
