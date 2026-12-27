@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kasuwa</title>
+<title>Kasuwa Drop</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <style>
   :root { --bg:#f3f4f8; --surface:#fff; --text:#111217; --muted:#6e7180; --line:#e4e6ee; --accent:#6c5cf6; --accent2:#3b82f6; --ok:#1c8c5a; --danger:#c0392b; --dock:#0e0f13; --chip:#e9ebf2; }
@@ -102,7 +102,7 @@
 <!-- LOGIN / SIGN UP -->
 <section id="auth" class="hidden">
   <div class="auth-card">
-    <div class="brand">Kas<span>uwa</span></div>
+    <div class="brand">Kasuwa <span>Drop</span></div>
     <h2 id="authTitle">Log in</h2>
     <div class="err hidden" id="authErr"></div>
     <div id="signupFields" class="hidden">
@@ -122,7 +122,7 @@
 <!-- APP -->
 <main id="main">
   <header class="top">
-    <div class="brand">Kas<span>uwa</span></div>
+    <div class="brand">Kasuwa <span>Drop</span></div>
     <button class="pill grad" onclick="go('orders')">Orders</button>
   </header>
 
@@ -224,10 +224,21 @@
   </div>
 </div>
 
+<!-- Item view (opened from a shared link) -->
+<div class="overlay" id="itemOv">
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sheet-head"><h2 id="iTitle" style="margin:0"></h2><button class="x" onclick="closeOv('itemOv')">Close</button></div>
+    <div class="media" id="iMedia" style="margin-bottom:12px"></div>
+    <div class="meta" id="iInfo" style="margin-bottom:12px"></div>
+    <button class="btn grad" style="width:100%" onclick="closeOv('itemOv'); openOrder(iId)">Order</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
-  const recoveryLink = location.hash.includes("type=recovery");
+  const recoveryLink = location.hash.includes("type=recovery") || localStorage.getItem("kasuwaRecovery") === "1";
   const SB_URL = "https://rnrqybdhhfrxyezxgafl.supabase.co";
   const SB_KEY = "sb_publishable_1QPcMunfH5LjVdIM219FSA_QdQ9le_h";
   const sb = supabase.createClient(SB_URL, SB_KEY);
@@ -373,6 +384,7 @@
           <div class="meta">${esc(l.description || "")}</div>
         </div>
         <div class="row">
+          <button class="btn" onclick="shareItem('${l.id}')">Share</button>
           <button class="btn grad" onclick="openOrder('${l.id}')">Order</button>
         </div>
       </article>`).join("") || `<div class="empty">No posts yet. Tap + to post the first one.</div>`);
@@ -578,10 +590,38 @@
     if (pw.length < 6) { err.textContent = "Use at least 6 characters."; err.classList.remove("hidden"); return; }
     const { error } = await sb.auth.updateUser({ password: pw });
     if (error) { err.textContent = error.message; err.classList.remove("hidden"); return; }
+    localStorage.removeItem("kasuwaRecovery");
     document.getElementById("resetOv").classList.remove("open");
     toast("Password updated. You are logged in.");
     const { data } = await sb.auth.getSession();
     if (data.session && data.session.user) { user = data.session.user; await enter(); }
+  }
+
+  /* ---------- Sharing ---------- */
+  let iId = null;
+  function itemLink(id) { return location.origin + location.pathname + "?item=" + id; }
+
+  async function shareItem(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l) return;
+    const url = itemLink(id);
+    const text = `${l.title} - ${naira(l.price)} on Kasuwa Drop`;
+    if (navigator.share) {
+      try { await navigator.share({ title: "Kasuwa Drop", text, url }); } catch (e) {}
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(url);
+      toast("Link copied. Paste it anywhere to share.");
+    }
+  }
+
+  function openItem(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l) return;
+    iId = id;
+    document.getElementById("iTitle").textContent = l.title;
+    document.getElementById("iMedia").innerHTML = media(l);
+    document.getElementById("iInfo").innerHTML = `<b>${naira(l.price)}</b><br>${esc(l.description || "")}<br>Seller: ${esc(sellerName(l))} · ${esc(l.area || "")}`;
+    openOv("itemOv");
   }
 
   /* ---------- Start ---------- */
@@ -606,8 +646,11 @@
     }
   });
 
-  loadListings();
-  if (recoveryLink) document.getElementById("resetOv").classList.add("open");
+  loadListings().then(() => {
+    const shared = new URLSearchParams(location.search).get("item");
+    if (shared) openItem(shared);
+  });
+  if (recoveryLink) { localStorage.setItem("kasuwaRecovery", "1"); document.getElementById("resetOv").classList.add("open"); }
 </script>
 </body>
 </html>
