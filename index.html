@@ -607,7 +607,15 @@
     const url = itemLink(id);
     const text = `${l.title} - ${naira(l.price)} on Kasuwa Drop`;
     if (navigator.share) {
-      try { await navigator.share({ title: "Kasuwa Drop", text, url }); } catch (e) {}
+      try {
+        const data = { title: "Kasuwa Drop", text, url };
+        if (l.media_url && l.media_type !== "video") {
+          const blob = await (await fetch(l.media_url)).blob();
+          const file = new File([blob], "kasuwa-item.jpg", { type: blob.type || "image/jpeg" });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) data.files = [file];
+        }
+        await navigator.share(data);
+      } catch (e) {}
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(url);
       toast("Link copied. Paste it anywhere to share.");
