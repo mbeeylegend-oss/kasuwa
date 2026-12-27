@@ -235,6 +235,17 @@
   </div>
 </div>
 
+<div id="busy" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;align-items:center;justify-content:center;padding:24px">
+  <div style="background:var(--surface);border-radius:20px;padding:22px;width:100%;max-width:340px;text-align:center">
+    <div style="font-weight:800;font-size:1.05rem;margin-bottom:6px" id="busyTitle">Please wait</div>
+    <div class="meta" id="busyMsg">Loading...</div>
+    <div style="height:10px;background:var(--chip);border-radius:999px;margin-top:14px;overflow:hidden">
+      <div id="busyBar" style="height:100%;width:0%;background:linear-gradient(135deg,var(--accent),var(--accent2));transition:width .2s"></div>
+    </div>
+    <div class="meta" id="busyPct" style="margin-top:8px">0%</div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -599,6 +610,21 @@
     if (data.session && data.session.user) { user = data.session.user; await enter(); }
   }
 
+  /* ---------- Loading box ---------- */
+  function showBusy(title, msg) {
+    document.getElementById("busyTitle").textContent = title;
+    document.getElementById("busyMsg").textContent = msg;
+    setBusy(0);
+    document.getElementById("busy").classList.remove("hidden");
+  }
+  function setBusy(pct) {
+    document.getElementById("busyBar").style.width = pct + "%";
+    document.getElementById("busyPct").textContent = pct + "%";
+  }
+  function hideBusy() {
+    document.getElementById("busy").classList.add("hidden");
+  }
+
   /* ---------- Promo video ---------- */
   function drawPromoFrame(x, img, l, id, t) {
     const W = 1080, H = 1920;
@@ -664,7 +690,7 @@
     if (!l) return;
     if (!l.media_url || l.media_type === "video") return toast("Promo videos are made for photo posts.");
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return toast("Video is not supported in this browser. Try Chrome or Safari.");
-    toast("Making your 10-second video. Keep the screen open.");
+    showBusy("Making your video", "Keep this screen open. It takes about 10 seconds.");
 
     const blob = await (await fetch(l.media_url)).blob();
     const img = await createImageBitmap(blob);
@@ -685,10 +711,12 @@
     const frame = () => {
       const t = Math.min(1, (performance.now() - t0) / DUR);
       drawPromoFrame(x, img, l, id, t);
+      setBusy(Math.round(t * 100));
       if (t < 1) requestAnimationFrame(frame); else setTimeout(() => rec.stop(), 300);
     };
     frame();
     await stopped;
+    hideBusy();
 
     const type = rec.mimeType || "video/webm";
     const ext = type.includes("mp4") ? "mp4" : "webm";
@@ -725,7 +753,7 @@
     const l = listings.find(x => x.id === id);
     if (!l) return;
     if (!l.media_url || l.media_type === "video") return toast("Story cards are made for photo posts.");
-    toast("Making your story card...");
+    showBusy("Making your story card", "Please wait a moment.");
 
     const blob = await (await fetch(l.media_url)).blob();
     const img = await createImageBitmap(blob);
@@ -767,6 +795,7 @@
     wrapText(x, itemLink(id), 60, y + 10, bw, 48);
 
     const out = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
+    hideBusy();
     const file = new File([out], "kasuwa-story.jpg", { type: "image/jpeg" });
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
