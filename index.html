@@ -386,6 +386,7 @@
         <div class="row">
           <button class="btn" onclick="shareItem('${l.id}')">Share</button>
           <button class="btn" onclick="makeStory('${l.id}')">Story</button>
+          <button class="btn" onclick="makePromoVideo('${l.id}')">Video</button>
           <button class="btn grad" onclick="openOrder('${l.id}')">Order</button>
         </div>
       </article>`).join("") || `<div class="empty">No posts yet. Tap + to post the first one.</div>`);
@@ -596,6 +597,115 @@
     toast("Password updated. You are logged in.");
     const { data } = await sb.auth.getSession();
     if (data.session && data.session.user) { user = data.session.user; await enter(); }
+  }
+
+  /* ---------- Promo video ---------- */
+  function drawPromoFrame(x, img, l, id, t) {
+    const W = 1080, H = 1920;
+    const grd = x.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, "#1b1f4a");
+    grd.addColorStop(1, "#2f6fe0");
+    x.globalAlpha = 1;
+    x.fillStyle = grd;
+    x.fillRect(0, 0, W, H);
+
+    // Photo with a slow zoom
+    const bx = 60, by = 220, bw = W - 120, bh = 1100;
+    const zoom = 1 + 0.08 * t;
+    const s = Math.max(bw / img.width, bh / img.height) * zoom;
+    const dw = img.width * s, dh = img.height * s;
+    x.save();
+    x.beginPath(); x.rect(bx, by, bw, bh); x.clip();
+    x.drawImage(img, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+    x.restore();
+
+    x.fillStyle = "#ffffff";
+    x.font = "bold 44px system-ui, sans-serif";
+    x.fillText("Kasuwa Drop", 60, 150);
+
+    // Name fades in, then price
+    x.globalAlpha = Math.min(1, Math.max(0, (t - 0.12) / 0.15));
+    x.font = "bold 70px system-ui, sans-serif";
+    wrapText(x, l.title, 60, 1430, bw, 80);
+
+    x.globalAlpha = Math.min(1, Math.max(0, (t - 0.3) / 0.15));
+    x.font = "bold 96px system-ui, sans-serif";
+    x.fillText(naira(l.price), 60, 1680);
+
+    x.globalAlpha = Math.min(1, Math.max(0, (t - 0.45) / 0.15));
+    x.font = "40px system-ui, sans-serif";
+    x.fillText("Seller: " + sellerName(l), 60, 1760);
+    x.globalAlpha = 1;
+
+    // End card (last 30%)
+    if (t > 0.7) {
+      const a = Math.min(1, (t - 0.7) / 0.1);
+      x.globalAlpha = a;
+      x.fillStyle = "rgba(10,12,30,0.92)";
+      x.fillRect(0, 1380, W, H - 1380);
+      x.fillStyle = "#ffffff";
+      x.font = "bold 64px system-ui, sans-serif";
+      const yy = wrapText(x, "Order only on Kasuwa Drop", 60, 1500, bw, 76);
+      x.font = "34px system-ui, sans-serif";
+      wrapText(x, itemLink(id), 60, yy + 10, bw, 44);
+      x.fillStyle = "#6c5cf6";
+      x.beginPath();
+      x.roundRect ? x.roundRect(60, 1700, 400, 110, 55) : x.rect(60, 1700, 400, 110);
+      x.fill();
+      x.fillStyle = "#ffffff";
+      x.font = "bold 46px system-ui, sans-serif";
+      x.fillText("Shop Now", 110, 1768);
+      x.globalAlpha = 1;
+    }
+  }
+
+  async function makePromoVideo(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l) return;
+    if (!l.media_url || l.media_type === "video") return toast("Promo videos are made for photo posts.");
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return toast("Video is not supported in this browser. Try Chrome or Safari.");
+    toast("Making your 10-second video. Keep the screen open.");
+
+    const blob = await (await fetch(l.media_url)).blob();
+    const img = await createImageBitmap(blob);
+    const c = document.createElement("canvas");
+    c.width = 720; c.height = 1280;
+    const x = c.getContext("2d");
+    x.setTransform(720 / 1080, 0, 0, 720 / 1080, 0, 0);
+
+    const mime = ["video/mp4", "video/webm;codecs=vp9", "video/webm"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const rec = new MediaRecorder(c.captureStream(30), mime ? { mimeType: mime } : {});
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => { rec.onstop = r; });
+
+    const DUR = 10000;
+    const t0 = performance.now();
+    rec.start();
+    const frame = () => {
+      const t = Math.min(1, (performance.now() - t0) / DUR);
+      drawPromoFrame(x, img, l, id, t);
+      if (t < 1) requestAnimationFrame(frame); else setTimeout(() => rec.stop(), 300);
+    };
+    frame();
+    await stopped;
+
+    const type = rec.mimeType || "video/webm";
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    const out = new Blob(chunks, { type });
+    const file = new File([out], `kasuwa-promo.${ext}`, { type });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: l.title + " - " + naira(l.price), url: itemLink(id) });
+      } catch (e) {}
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(out);
+    a.download = `kasuwa-promo.${ext}`;
+    a.click();
+    toast("Video saved. Post it on Instagram, Snapchat or WhatsApp.");
   }
 
   /* ---------- Story card ---------- */
