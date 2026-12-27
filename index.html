@@ -246,6 +246,20 @@
   </div>
 </div>
 
+<!-- Result screen: preview with Share and Download -->
+<div class="overlay" id="resultOv">
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sheet-head"><h2 style="margin:0">Your post is ready</h2><button class="x" onclick="closeOv('resultOv')">Close</button></div>
+    <div id="rsBox" style="width:100%;border-radius:18px;overflow:hidden;background:#000;margin-bottom:10px"></div>
+    <div class="meta" id="rsInfo" style="margin-bottom:12px"></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn grad" id="rsShare">Share</button>
+      <button class="btn" id="rsDownload">Download</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -610,6 +624,37 @@
     if (data.session && data.session.user) { user = data.session.user; await enter(); }
   }
 
+  /* ---------- Result screen ---------- */
+  function showResult(blob, name, text, url) {
+    const src = URL.createObjectURL(blob);
+    const isVideo = blob.type.startsWith("video");
+    document.getElementById("rsBox").innerHTML = isVideo
+      ? `<video src="${src}" controls playsinline style="width:100%;display:block"></video>`
+      : `<img src="${src}" alt="" style="width:100%;display:block">`;
+    document.getElementById("rsInfo").textContent = `${Math.max(1, Math.round(blob.size / 1024))} KB. Tap Share to send it, or Download to save it.`;
+
+    const file = new File([blob], name, { type: blob.type });
+    const canFiles = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+
+    document.getElementById("rsShare").onclick = async () => {
+      if (!navigator.share) return toast("Sharing is not supported here. Tap Download instead.");
+      try {
+        await navigator.share(canFiles ? { files: [file], text, url } : { text, url });
+      } catch (e) {
+        toast("Sharing did not finish. Tap Download, then post the file.");
+      }
+    };
+    document.getElementById("rsDownload").onclick = () => {
+      const a = document.createElement("a");
+      a.href = src;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+    openOv("resultOv");
+  }
+
   /* ---------- Loading box ---------- */
   function showBusy(title, msg) {
     document.getElementById("busyTitle").textContent = title;
@@ -721,19 +766,8 @@
     const type = rec.mimeType || "video/webm";
     const ext = type.includes("mp4") ? "mp4" : "webm";
     const out = new Blob(chunks, { type });
-    const file = new File([out], `kasuwa-promo.${ext}`, { type });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], text: l.title + " - " + naira(l.price), url: itemLink(id) });
-      } catch (e) {}
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(out);
-    a.download = `kasuwa-promo.${ext}`;
-    a.click();
-    toast("Video saved. Post it on Instagram, Snapchat or WhatsApp.");
+    if (!out.size) return toast("The video could not be made on this browser. Try Chrome.");
+    showResult(out, `kasuwa-promo.${ext}`, l.title + " - " + naira(l.price) + " on Kasuwa Drop", itemLink(id));
   }
 
   /* ---------- Story card ---------- */
@@ -796,19 +830,7 @@
 
     const out = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
     hideBusy();
-    const file = new File([out], "kasuwa-story.jpg", { type: "image/jpeg" });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], text: l.title + " - " + naira(l.price), url: itemLink(id) });
-      } catch (e) {}
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(out);
-    a.download = "kasuwa-story.jpg";
-    a.click();
-    toast("Story card saved. Post it on Instagram or Snapchat.");
+    showResult(out, "kasuwa-story.jpg", l.title + " - " + naira(l.price) + " on Kasuwa Drop", itemLink(id));
   }
 
   /* ---------- Sharing ---------- */
