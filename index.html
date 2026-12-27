@@ -385,6 +385,7 @@
         </div>
         <div class="row">
           <button class="btn" onclick="shareItem('${l.id}')">Share</button>
+          <button class="btn" onclick="makeStory('${l.id}')">Story</button>
           <button class="btn grad" onclick="openOrder('${l.id}')">Order</button>
         </div>
       </article>`).join("") || `<div class="empty">No posts yet. Tap + to post the first one.</div>`);
@@ -595,6 +596,80 @@
     toast("Password updated. You are logged in.");
     const { data } = await sb.auth.getSession();
     if (data.session && data.session.user) { user = data.session.user; await enter(); }
+  }
+
+  /* ---------- Story card ---------- */
+  function wrapText(ctx, text, x, y, maxW, lh) {
+    const words = String(text).split(" ");
+    let line = "";
+    for (const w of words) {
+      const test = line ? line + " " + w : w;
+      if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, x, y); line = w; y += lh; }
+      else line = test;
+    }
+    if (line) { ctx.fillText(line, x, y); y += lh; }
+    return y;
+  }
+
+  async function makeStory(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l) return;
+    if (!l.media_url || l.media_type === "video") return toast("Story cards are made for photo posts.");
+    toast("Making your story card...");
+
+    const blob = await (await fetch(l.media_url)).blob();
+    const img = await createImageBitmap(blob);
+    const W = 1080, H = 1920;
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d");
+
+    const grd = x.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, "#1b1f4a");
+    grd.addColorStop(1, "#2f6fe0");
+    x.fillStyle = grd;
+    x.fillRect(0, 0, W, H);
+
+    const bx = 60, by = 220, bw = W - 120, bh = 1100;
+    const s = Math.max(bw / img.width, bh / img.height);
+    const dw = img.width * s, dh = img.height * s;
+    x.save();
+    x.beginPath(); x.rect(bx, by, bw, bh); x.clip();
+    x.drawImage(img, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+    x.restore();
+
+    x.fillStyle = "#ffffff";
+    x.font = "bold 44px system-ui, sans-serif";
+    x.fillText("Kasuwa Drop", 60, 150);
+
+    x.font = "bold 70px system-ui, sans-serif";
+    let y = wrapText(x, l.title, 60, 1430, bw, 80);
+
+    x.font = "bold 96px system-ui, sans-serif";
+    x.fillText(naira(l.price), 60, y + 30);
+
+    x.font = "40px system-ui, sans-serif";
+    x.fillText("Seller: " + sellerName(l), 60, y + 110);
+
+    x.font = "bold 52px system-ui, sans-serif";
+    y = wrapText(x, "Order only on Kasuwa Drop", 60, y + 230, bw, 64);
+    x.font = "36px system-ui, sans-serif";
+    wrapText(x, itemLink(id), 60, y + 10, bw, 48);
+
+    const out = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
+    const file = new File([out], "kasuwa-story.jpg", { type: "image/jpeg" });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: l.title + " - " + naira(l.price), url: itemLink(id) });
+      } catch (e) {}
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(out);
+    a.download = "kasuwa-story.jpg";
+    a.click();
+    toast("Story card saved. Post it on Instagram or Snapchat.");
   }
 
   /* ---------- Sharing ---------- */
