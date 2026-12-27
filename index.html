@@ -475,7 +475,7 @@
     document.getElementById("pSales").textContent = orders.filter(o => o.seller_id === user.id).length;
     document.getElementById("pBuys").textContent = orders.filter(o => o.buyer_id === user.id).length;
     document.getElementById("myPosts").innerHTML = mine.map(l => `
-      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)}</div></div>`).join("") ||
+      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)} · ${l.views || 0} views · ${l.clicks || 0} clicks</div></div>`).join("") ||
       `<div class="empty" style="grid-column:1/-1">Your posts appear here.</div>`;
   }
 
@@ -526,7 +526,7 @@
       media_type = f.type.startsWith("video") ? "video" : "image";
     }
 
-    const { error } = await sb.from("listings").insert({
+    const { data: created, error } = await sb.from("listings").insert({
       seller_id: user.id, title, price,
       category: document.getElementById("pCat").value,
       description: document.getElementById("pDesc").value.trim(),
@@ -534,12 +534,15 @@
       colors: split(document.getElementById("pColors").value),
       area: document.getElementById("pArea").value.trim(),
       media_url, media_type
-    });
+    }).select().single();
     btn.disabled = false; btn.textContent = "Share";
     if (error) { err.textContent = error.message; err.classList.remove("hidden"); return; }
 
     ["pFile","pTitle","pPrice","pDesc","pSizes","pColors","pArea"].forEach(id => document.getElementById(id).value = "");
     closeOv("postOv");
+    if (created && media_url && media_type !== "video") {
+      try { await makeAdvertFor(created.id); } catch (e) {}
+    }
     await loadListings();
     go("home");
     toast("Your post is live");
@@ -547,6 +550,7 @@
 
   /* ---------- Order ---------- */
   function openOrder(id) {
+    track(id, "click");
     if (!user) { pending = () => openOrder(id); return showAuth(); }
     cur = listings.find(l => l.id === id);
     if (!cur) return;
@@ -783,9 +787,13 @@
     return y;
   }
 
-  async function makeStory(id) {
+  async function makeStory(id, silent) {
     const l = listings.find(x => x.id === id);
     if (!l) return;
+    if (!silent && l.advert_url) {
+      const saved = await (await fetch(l.advert_url)).blob();
+      return showResult(saved, "kasuwa-advert.jpg", l.title + " - " + naira(l.price) + " on Kasuwa Drop", itemLink(id));
+    }
     if (!l.media_url || l.media_type === "video") return toast("Story cards are made for photo posts.");
     showBusy("Making your story card", "Please wait a moment.");
 
@@ -830,7 +838,27 @@
 
     const out = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
     hideBusy();
+    if (silent) return out;
     showResult(out, "kasuwa-story.jpg", l.title + " - " + naira(l.price) + " on Kasuwa Drop", itemLink(id));
+  }
+
+  /* ---------- Automatic advert and tracking ---------- */
+  function track(id, kind) {
+    sb.rpc("bump_listing", { lid: id, kind }).then(() => {}, () => {});
+  }
+
+  async function makeAdvertFor(id) {
+    await loadListings();
+    if (!listings.find(x => x.id === id)) return;
+    const blob = await makeStory(id, true);
+    if (!blob) { hideBusy(); return; }
+    const path = `${user.id}/adverts/${id}.jpg`;
+    const up = await sb.storage.from("media").upload(path, blob, { contentType: "image/jpeg" });
+    if (!up.error) {
+      const url = sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+      await sb.from("listings").update({ advert_url: url }).eq("id", id);
+    }
+    hideBusy();
   }
 
   /* ---------- Sharing ---------- */
@@ -838,6 +866,7 @@
   function itemLink(id) { return location.origin + location.pathname + "?item=" + id; }
 
   async function shareItem(id) {
+    track(id, "click");
     const l = listings.find(x => x.id === id);
     if (!l) return;
     const url = itemLink(id);
@@ -862,6 +891,7 @@
     const l = listings.find(x => x.id === id);
     if (!l) return;
     iId = id;
+    track(id, "view");
     document.getElementById("iTitle").textContent = l.title;
     document.getElementById("iMedia").innerHTML = media(l);
     document.getElementById("iInfo").innerHTML = `<b>${naira(l.price)}</b><br>${esc(l.description || "")}<br>Seller: ${esc(sellerName(l))} · ${esc(l.area || "")}`;
