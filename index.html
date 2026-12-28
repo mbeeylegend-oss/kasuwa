@@ -260,6 +260,22 @@
   </div>
 </div>
 
+<!-- AI advertisement video progress -->
+<div class="overlay" id="adOv">
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sheet-head"><h2 style="margin:0">AI advertisement video</h2><button class="x" onclick="closeOv('adOv')">Close</button></div>
+    <div class="panel" style="margin:0 0 12px;text-align:center">
+      <div style="font-weight:800;font-size:1.05rem" id="adTitle">Starting...</div>
+      <div class="meta" id="adMsg"></div>
+      <div style="height:10px;background:var(--chip);border-radius:999px;margin-top:12px;overflow:hidden">
+        <div id="adBar" style="height:100%;width:10%;background:linear-gradient(135deg,var(--accent),var(--accent2));transition:width .6s"></div>
+      </div>
+    </div>
+    <div class="meta">Check the video before sharing. It should match your product photo.</div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -267,6 +283,10 @@
   const SB_URL = "https://rnrqybdhhfrxyezxgafl.supabase.co";
   const SB_KEY = "sb_publishable_1QPcMunfH5LjVdIM219FSA_QdQ9le_h";
   const sb = supabase.createClient(SB_URL, SB_KEY);
+  window.addEventListener("unhandledrejection", e => {
+    if (typeof hideBusy === "function") hideBusy();
+    if (typeof toast === "function") toast("Error: " + ((e.reason && e.reason.message) || e.reason));
+  });
 
   const COMMISSION = 0.05;
   const EMOJI = { food:"🍲", goods:"📦" };
@@ -475,7 +495,10 @@
     document.getElementById("pSales").textContent = orders.filter(o => o.seller_id === user.id).length;
     document.getElementById("pBuys").textContent = orders.filter(o => o.buyer_id === user.id).length;
     document.getElementById("myPosts").innerHTML = mine.map(l => `
-      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)} · ${l.views || 0} views · ${l.clicks || 0} clicks</div></div>`).join("") ||
+      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)} · ${l.views || 0} views · ${l.clicks || 0} clicks</div>
+        <div style="padding:0 12px 12px">${l.ad_video_url
+          ? `<button class="tag" onclick="showSavedAd('${l.id}')">▶ Preview video</button>`
+          : `<button class="tag" onclick="genAdVideo('${l.id}')">🎬 Make video</button>`}</div></div>`).join("") ||
       `<div class="empty" style="grid-column:1/-1">Your posts appear here.</div>`;
   }
 
@@ -541,7 +564,13 @@
     ["pFile","pTitle","pPrice","pDesc","pSizes","pColors","pArea"].forEach(id => document.getElementById(id).value = "");
     closeOv("postOv");
     if (created && media_url && media_type !== "video") {
-      try { await makeAdvertFor(created.id); } catch (e) {}
+      try {
+        await makeAdvertFor(created.id);
+        toast("Advert ready. Tap Story to share it.");
+      } catch (e) {
+        hideBusy();
+        toast("Advert not made: " + (e.message || e));
+      }
     }
     await loadListings();
     go("home");
@@ -842,6 +871,57 @@
     showResult(out, "kasuwa-story.jpg", l.title + " - " + naira(l.price) + " on Kasuwa Drop", itemLink(id));
   }
 
+  /* ---------- AI advertisement video ---------- */
+  async function authHeader() {
+    const { data } = await sb.auth.getSession();
+    return { Authorization: "Bearer " + data.session.access_token };
+  }
+
+  function setAdStatus(title, msg, pct) {
+    document.getElementById("adTitle").textContent = title;
+    document.getElementById("adMsg").textContent = msg || "";
+    if (pct !== undefined) document.getElementById("adBar").style.width = pct + "%";
+  }
+
+  async function genAdVideo(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l) return;
+    openOv("adOv");
+    setAdStatus("Sending your photo", "Starting the AI studio. This takes 1 to 3 minutes.", 10);
+    const res = await fetch("/api/generate-video", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await authHeader()) },
+      body: JSON.stringify({ listingId: id }),
+    });
+    const j = await res.json();
+    if (!res.ok) return setAdStatus("Could not start", j.error, 0);
+    pollAdVideo(id, j.taskId, 0);
+  }
+
+  async function pollAdVideo(id, taskId, tries) {
+    if (tries > 60) return setAdStatus("Taking too long", "Please try again in a few minutes.", 0);
+    await new Promise(r => setTimeout(r, 5000));
+    const res = await fetch(`/api/generate-video?listingId=${id}&taskId=${taskId}`, { headers: await authHeader() });
+    const j = await res.json();
+    if (j.status === "SUCCEEDED") {
+      const b = await (await fetch(j.url)).blob();
+      closeOv("adOv");
+      await loadListings();
+      return showResult(b, "kasuwa-ad.mp4", "Kasuwa Drop product video", itemLink(id));
+    }
+    if (j.status === "FAILED") return setAdStatus("Video not made", "Try a clearer photo of the product, then try again.", 0);
+    if (j.error) return setAdStatus("Problem", j.error, 0);
+    setAdStatus("Making your video", "Keep this screen open. Almost there.", Math.min(95, 15 + tries * 2));
+    pollAdVideo(id, taskId, tries + 1);
+  }
+
+  async function showSavedAd(id) {
+    const l = listings.find(x => x.id === id);
+    if (!l || !l.ad_video_url) return;
+    const b = await (await fetch(l.ad_video_url)).blob();
+    showResult(b, "kasuwa-ad.mp4", "Kasuwa Drop product video", itemLink(id));
+  }
+
   /* ---------- Automatic advert and tracking ---------- */
   function track(id, kind) {
     sb.rpc("bump_listing", { lid: id, kind }).then(() => {}, () => {});
@@ -852,9 +932,11 @@
     if (!listings.find(x => x.id === id)) return;
     const blob = await makeStory(id, true);
     if (!blob) { hideBusy(); return; }
+    showBusy("Saving your advert", "Almost done.");
     const path = `${user.id}/adverts/${id}.jpg`;
     const up = await sb.storage.from("media").upload(path, blob, { contentType: "image/jpeg" });
-    if (!up.error) {
+    if (up.error) throw new Error("Advert upload: " + up.error.message);
+    {
       const url = sb.storage.from("media").getPublicUrl(path).data.publicUrl;
       await sb.from("listings").update({ advert_url: url }).eq("id", id);
     }
