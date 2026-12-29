@@ -479,6 +479,7 @@
     const { error } = await sb.from("orders").update({ status }).eq("id", id);
     if (error) return toast(error.message);
     await loadOrders();
+    await loadListings();
   }
 
   function renderProfile() {
