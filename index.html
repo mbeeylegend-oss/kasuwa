@@ -200,6 +200,7 @@
       <div class="field"><label>Colors (optional)</label><input id="pColors" placeholder="Black, Grey"></div>
     </div>
     <div class="field"><label>Description</label><textarea id="pDesc" rows="2"></textarea></div>
+    <div class="field"><label>How many do you have? (stock)</label><input id="pStock" type="number" min="0" value="1"></div>
     <div class="field"><label>Delivery area or pick-up point</label><input id="pArea"></div>
     <button class="btn grad" id="postBtn" onclick="publish()">Share</button>
   </div>
@@ -431,7 +432,7 @@
         <div class="row">
           <button class="btn" onclick="shareItem('${l.id}')">Share</button>
           <button class="btn" onclick="makePromoVideo('${l.id}')">Video</button>
-          <button class="btn grad" onclick="openOrder('${l.id}')">Order</button>
+          ${l.stock > 0 ? `<button class="btn grad" onclick="openOrder('${l.id}')">Order</button>` : `<button class="btn" disabled>Sold out</button>`}
         </div>
       </article>`).join("") || `<div class="empty">No posts yet. Tap + to post the first one.</div>`);
   }
@@ -494,7 +495,8 @@
     document.getElementById("pSales").textContent = orders.filter(o => o.seller_id === user.id).length;
     document.getElementById("pBuys").textContent = orders.filter(o => o.buyer_id === user.id).length;
     document.getElementById("myPosts").innerHTML = mine.map(l => `
-      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)} · ${l.views || 0} views · ${l.clicks || 0} clicks</div>
+      <div class="pt"><div class="im">${media(l)}</div><div class="t">${esc(l.title)}</div><div class="p">${naira(l.price)} · ${l.stock} left · ${l.views || 0} views · ${l.clicks || 0} clicks</div>
+        <div style="padding:0 12px 4px"><button class="tag" onclick="setStock('${l.id}')">Update stock</button></div>
         <div style="padding:0 12px 12px">${l.ad_video_url
           ? `<button class="tag" onclick="showSavedAd('${l.id}')">▶ Preview video</button>`
           : `<button class="tag" onclick="genAdVideo('${l.id}')">🎬 Make video</button>`}</div></div>`).join("") ||
@@ -555,7 +557,7 @@
       sizes: split(document.getElementById("pSizes").value),
       colors: split(document.getElementById("pColors").value),
       area: document.getElementById("pArea").value.trim(),
-      media_url, media_type
+      media_url, media_type, stock: Math.max(0, parseInt(document.getElementById("pStock").value, 10) || 0)
     }).select().single();
     btn.disabled = false; btn.textContent = "Share";
     if (error) { err.textContent = error.message; err.classList.remove("hidden"); return; }
@@ -577,12 +579,12 @@
     document.getElementById("oTitle").textContent = cur.title;
     const bank = sellerBank(cur);
     document.getElementById("oBody").innerHTML = `
-      <div class="meta" style="margin-bottom:12px">${naira(cur.price)} each · Seller: ${esc(sellerName(cur))} · ${esc(sellerPhone(cur))}</div>
+      <div class="meta" style="margin-bottom:12px">${cur.stock} left · ${naira(cur.price)} each · Seller: ${esc(sellerName(cur))} · ${esc(sellerPhone(cur))}</div>
       <div class="field"><label>Your name</label><input id="oName" value="${esc(profile?.name || "")}"></div>
       <div class="field"><label>Your phone</label><input id="oPhone" type="tel" value="${esc(profile?.phone || "")}"></div>
       <div class="field"><label>Delivery address or pick-up</label><input id="oAddr"></div>
       <div class="two">
-        <div class="field"><label>Quantity</label><input id="oQty" type="number" min="1" value="1" oninput="oTotal()"></div>
+        <div class="field"><label>Quantity</label><input id="oQty" type="number" min="1" max="${cur.stock}" value="1" oninput="oTotal()"></div>
         <div class="field"><label>Delivery</label><select id="oDel"><option value="seller">Seller delivers</option><option value="pickup">I will pick up</option></select></div>
       </div>
       <div class="field"><label>Payment</label><select id="oPay" onchange="oBank()"><option value="cod">Cash on delivery</option>${bank ? `<option value="transfer">Bank transfer</option>` : ""}</select></div>
@@ -612,11 +614,10 @@
     const qty = Math.max(1, parseInt(document.getElementById("oQty").value) || 1);
     const btn = document.getElementById("oSubmit");
     btn.disabled = true;
-    const { error } = await sb.from("orders").insert({
-      listing_id: cur.id, buyer_id: user.id, seller_id: cur.seller_id, title: cur.title,
-      qty, total: qty * cur.price, buyer_name: name, buyer_phone: phone, address: addr,
-      delivery: document.getElementById("oDel").value, payment: document.getElementById("oPay").value,
-      note: document.getElementById("oNote").value.trim(), status: "Pending"
+    const { error } = await sb.rpc("place_order", {
+      p_listing: cur.id, p_qty: qty, p_name: name, p_phone: phone, p_address: addr,
+      p_delivery: document.getElementById("oDel").value, p_payment: document.getElementById("oPay").value,
+      p_note: document.getElementById("oNote").value.trim()
     });
     if (error) { btn.disabled = false; err.textContent = error.message; err.classList.remove("hidden"); return; }
     closeOv("orderOv");
@@ -912,6 +913,19 @@
     if (!l || !l.ad_video_url) return;
     const b = await (await fetch(l.ad_video_url)).blob();
     showResult(b, "kasuwa-ad.mp4", "Kasuwa Drop product video", itemLink(id));
+  }
+
+  /* ---------- Stock ---------- */
+  async function setStock(id) {
+    const l = listings.find(x => x.id === id);
+    const v = prompt("How many are available now?", l ? l.stock : 1);
+    if (v === null) return;
+    const n = parseInt(v, 10);
+    if (isNaN(n) || n < 0) return toast("Enter a number, 0 or more.");
+    const { error } = await sb.from("listings").update({ stock: n }).eq("id", id);
+    if (error) return toast(error.message);
+    await loadListings();
+    toast("Stock updated");
   }
 
   /* ---------- Automatic advert and tracking ---------- */
